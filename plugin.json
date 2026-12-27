@@ -1,0 +1,21 @@
+{
+  "id": "mrkazar.puresnipeur",
+  "name": "Pure Snipeur",
+  "version": "1.30.0",
+  "author": "MrKazar",
+  "description": "Jeu de tireur d'élite en 3D dans la ville de Port-Basalte : 10 contrats, 6 défis, une armurerie, du vent, de la pluie et un ralenti sur les tirs décisifs. Souris et clavier.",
+  "icon": "icon.png",
+  "entry": "index.js",
+  "view": "puresnipeur",
+  "neobase": ">=4.0.0",
+  "type": "app",
+  "category": "Jeux",
+  "compatibility": ["windows", "linux"],
+  "syncMode": "progression",
+  "syncInfo": "Ta partie (argent, armes, contrats réussis, records) suit tes appareils : le plus récent gagne.",
+  "mobile": false,
+  "system": false,
+  "dependencies": {},
+  "sdk": "2.1.0",
+  "permissions": ["storage", "files"]
+}
