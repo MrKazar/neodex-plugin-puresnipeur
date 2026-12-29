@@ -3,7 +3,7 @@
 //   2. il branche l'affichage, la souris et le son du navigateur (moteur miniquad / macroquad, plus bas) ;
 //   3. il garde la partie dans le dossier de données du plugin (ctx.folder).
 // Fichier assemblé par neodex/construire.mjs : ne pas le modifier à la main, voir neodex/page.js.
-const PARTS = ["jeu/01.bin","jeu/02.bin","jeu/03.bin","jeu/04.bin","jeu/05.bin","jeu/06.bin","jeu/07.bin","jeu/08.bin"];
+const PARTS = ["jeu/01.bin","jeu/02.bin","jeu/03.bin","jeu/04.bin","jeu/05.bin","jeu/06.bin","jeu/07.bin","jeu/08.bin","jeu/09.bin","jeu/10.bin","jeu/11.bin","jeu/12.bin","jeu/13.bin"];
 const CSS = `html,body{margin:0;height:100%;overflow:hidden;background:#07090d}
 #psJeu{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;background:#07090d}
 #psAttente{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:#07090d;color:#e8e4da;text-align:center;padding:24px}
@@ -12,7 +12,7 @@ const CSS = `html,body{margin:0;height:100%;overflow:hidden;background:#07090d}
 #psAttente i::before{content:'';display:block;height:100%;width:var(--p,0%);background:#e0a030}
 #psAttente .err{max-width:60ch;line-height:1.5}`;
 
-// Calcule un son hors de la page du jeu, pour ne pas figer l'image.
+// Prépare un son hors de la page du jeu, pour ne pas figer l'image.
 const WORKER = `let ex;
 onmessage = async e => {
   const d = e.data;
@@ -57,9 +57,10 @@ export default async function (ctx) {
     progress(.65, t('Préparation du jeu…'));
     mod = await WebAssembly.compile(await new Blob(got).arrayBuffer());
   } catch (e) { return fail(t('Le jeu n’a pas pu être chargé.'), e); }
-  progress(.75, t('Calcul des sons…'));
+  progress(.75, t('Préparation des sons…'));
 
-  // --- les sons : calculés par des workers, décodés ici, le jeu n'en reçoit qu'un jeton
+  // --- les sons : préparés par des workers, décodés ici, le jeu n'en reçoit qu'un jeton
+  //     les musiques (tâches 1000 et plus) sont des fichiers Ogg de l'archive, lus seulement quand on en a besoin
   const jobs = new Map(), idle = [], queue = [], workers = [], THEME = 1000;
   let finished = 0, asked = 0;
   const code = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }));
@@ -79,13 +80,21 @@ export default async function (ctx) {
     };
     w.postMessage({ mod }); idle.push(w);
   };
+  const music = async n => {
+    const raw = await engine.audio().decodeAudioData(await new Blob([await ctx.files.read(`musique/${String(n).padStart(2, '0')}.ogg`)]).arrayBuffer());
+    // chaque fichier garde un dixième de seconde de boucle en trop de chaque côté : on le coupe
+    const cut = Math.round(raw.sampleRate / 10), out = new AudioBuffer({ numberOfChannels: raw.numberOfChannels, length: raw.length - 2 * cut, sampleRate: raw.sampleRate });
+    for (let c = 0; c < raw.numberOfChannels; c++) out.copyToChannel(raw.getChannelData(c).subarray(cut, raw.length - cut), c);
+    return out;
+  };
   const startJob = job => {
     if (jobs.has(job)) return;
-    jobs.set(job, null); if (job < THEME) asked++;
+    if (job >= THEME) { jobs.set(job, null); music(job - THEME).then(b => settle(job, b), e => { console.error('musique ' + (job - THEME), e); settle(job, null); }); return; }
+    jobs.set(job, null); asked++;
     if (!workers.length) return settle(job, null);
     queue.push(job); pump();
   };
-  try { for (let i = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)); i--;) spawn(); } catch (e) { console.error(e); }
+  try { for (let i = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)); i--;) spawn(); } catch (e) { console.error(e); }
 
   // --- la souris : le navigateur la libère tout seul avec Échap, le jeu doit alors se mettre en pause
   let wanted = false, quiet = 0;
@@ -120,7 +129,7 @@ export default async function (ctx) {
       ps_job_start: startJob,
       ps_job_state: job => { const b = jobs.get(job); return b === 'erreur' ? 2 : b ? 1 : 0; },
       ps_log: (ptr, len) => console.log('[jeu] ' + new TextDecoder().decode(new Uint8Array(mem(), ptr, len).slice())),
-      ps_ready: () => { ready = true; wait.remove(); canvas.focus(); while (workers.length > 1 && idle.length > 1) { const w = idle.pop(); workers.splice(workers.indexOf(w), 1); w.terminate(); } },
+      ps_ready: () => { ready = true; wait.remove(); canvas.focus(); for (const w of workers.splice(0)) w.terminate(); idle.length = 0; URL.revokeObjectURL(code); },
       ps_is_fullscreen: () => document.fullscreenElement === canvas ? 1 : 0,
     }),
   });
@@ -825,6 +834,9 @@ var importObject = {
         glBindTexture: function (target, texture) {
             GL.validateGLObjectID(GL.textures, texture, 'glBindTexture', 'texture');
             gl.bindTexture(target, GL.textures[texture]);
+        },
+        glDepthMask: function (flag) {
+            gl.depthMask(!!flag);
         },
         glRenderbufferStorage: function (target, internalFormat, width, height) {
             gl.renderbufferStorage(target, internalFormat === 0x1902 ? 0x81A6 : internalFormat, width, height);
@@ -1675,7 +1687,7 @@ let playback_key_next = 1;
 
 function audio_init() {
     if (audio_context) return;
-    audio_context = new AudioContext(); master = audio_context.createGain(); master.connect(audio_context.destination);
+    audio_context = new AudioContext({ sampleRate: 44100 }); master = audio_context.createGain(); master.connect(audio_context.destination);
 }
 
 function audio_add_buffer(content, content_len) {
